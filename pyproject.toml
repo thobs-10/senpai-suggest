@@ -26,38 +26,15 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
 ]
+# Core runtime deps, installed everywhere (including the slim API image).
+# Area-specific deps live in [dependency-groups] so each image installs only its group.
 dependencies = [
-    "awswrangler>=3.17.0",
-    "boto3>=1.43.0",
-    "comet-ml>=3.58.3",
-    "dvc>=3.67.1",
-    "dvc-s3>=3.3.0",
-    "fastapi[standard]>=0.141.1",
-    "ipykernel>=7.3.0",
-    "joblib>=1.5.3",
     "loguru>=0.7.3",
-    "matplotlib>=3.10.9",
     "numpy>=2.2.6",
-    "pandas>=2.3.3",
-    "pandera>=0.24.0",
     "pyarrow>=17.0.0",
-    # "pytest-cov>=7.1.0",
-    # "pytest-instafail>=0.5.0",
-    # "pytest-mock>=3.15.1",
-    # "pytest-randomly>=4.1.0",
-    # "pytest-xdist>=3.8.0",
-    "pyyaml>=6.0.3",
-    "scikit-learn>=1.7.2",
-    "seaborn>=0.13.2",
-    "setuptools>=82.0.1",
-    "torch>=2.10.0",
-    "python-dotenv>=1.2.2",
     "pydantic-settings>=2.13.1",
-    "prefect>=3.8.4",
-    "types-pyyaml>=6.0.12.20260815",
-    "feast>=0.51.0",
-    "prometheus-fastapi-instrumentator>=7.1.0",
-    "evidently>=0.7.15",
+    "python-dotenv>=1.2.2",
+    "pyyaml>=6.0.3",
 ]
 
 [tool.setuptools.packages.find]
@@ -66,6 +43,12 @@ include = ["src*"]
 
 [tool.setuptools.package-dir]
 "" = "."
+
+# A plain `uv sync` installs every group; the Docker image opts out with --no-default-groups.
+# required-version stops an old uv from rewriting uv.lock in the older format.
+[tool.uv]
+required-version = ">=0.9"
+default-groups = ["dev", "api", "pipeline", "notebook"]
 
 # Linux wheels of torch bundle the CUDA runtime, which adds gigabytes to a
 # CPU-only container image. macOS keeps the default PyPI wheels.
@@ -78,6 +61,7 @@ explicit = true
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [dependency-groups]
+# Local + CI tooling.
 dev = [
     "pre-commit>=4.6.1",
     "pytest-cov>=7.1.0",
@@ -89,6 +73,34 @@ dev = [
     "commitizen>=3.0.0",
     "pytest>=7.4.0",
     "mypy>=2.3.1",
+    "types-pyyaml>=6.0.12.20260815",
+]
+# Serving: the only group the backend Docker image installs.
+api = [
+    "fastapi[standard]>=0.141.1",
+    "prometheus-fastapi-instrumentator>=7.1.0",
+]
+# Data, training and monitoring pipelines (local + CI; later its own image).
+pipeline = [
+    "awswrangler>=3.17.0",
+    "boto3>=1.43.0",
+    "comet-ml>=3.58.3",
+    "dvc>=3.67.1",
+    "dvc-s3>=3.3.0",
+    "evidently>=0.7.15",
+    "feast>=0.51.0",
+    "joblib>=1.5.3",
+    "pandas>=2.3.3",
+    "pandera>=0.24.0",
+    "prefect>=3.8.4",
+    "scikit-learn>=1.7.2",
+    "torch>=2.10.0",
+]
+# Local exploration only.
+notebook = [
+    "ipykernel>=7.3.0",
+    "matplotlib>=3.10.9",
+    "seaborn>=0.13.2",
 ]
 
 [tool.setuptools_scm]
