@@ -53,3 +53,73 @@ jobs:
 
       - name: Pytest with coverage
         run: uv run pytest
+
+  docker:
+    name: Docker build + smoke test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      # One arch failing still reports the other's result.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            platform: linux/amd64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            platform: linux/arm64
+    env:
+      IMAGE: senpai-backend:ci
+      CONTAINER: senpai-smoke
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Native build on each runner (no QEMU). Cache is scoped per arch so the legs don't overwrite each other.
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: src/senpai_suggest/backend/Dockerfile.backend
+          platforms: ${{ matrix.platform }}
+          tags: ${{ env.IMAGE }}
+          load: true
+          push: false
+          cache-from: type=gha,scope=backend-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=backend-${{ matrix.arch }}
+
+      - name: Report image size
+        run: |
+          size_mb=$(( $(docker image inspect --format '{{.Size}}' "$IMAGE") / 1000000 ))
+          echo "Image size (${{ matrix.arch }}): ${size_mb} MB"
+          echo "Image size (${{ matrix.arch }}): ${size_mb} MB" >> "$GITHUB_STEP_SUMMARY"
+
+      # Fails unless /health answers within 30 attempts (1 s apart, 2 s per request), the user is non-root, and torch is absent (keeps the image slim).
+      - name: Smoke test
+        run: |
+          docker run -d --name "$CONTAINER" -p 8000:8000 "$IMAGE"
+          healthy=false
+          for _ in $(seq 30); do
+            if curl -fsS --max-time 2 -o /dev/null http://localhost:8000/health; then healthy=true; break; fi
+            sleep 1
+          done
+          if [ "$healthy" != true ]; then
+            echo "::error::/health did not return 200 after 30 attempts"
+            docker logs "$CONTAINER"
+            exit 1
+          fi
+          uid=$(docker exec "$CONTAINER" id -u)
+          [ "$uid" != "0" ] || { echo "::error::container runs as root"; exit 1; }
+          if docker exec "$CONTAINER" python -c "import torch" 2>/dev/null; then
+            echo "::error::torch is importable; the slim image has regrown"
+            exit 1
+          fi
+          echo "Smoke test passed (uid=$uid, torch absent)"
+
+      - name: Remove container
+        if: always()
+        run: docker rm -f "$CONTAINER" || true
